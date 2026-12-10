@@ -1,0 +1,1942 @@
+local INTRO_ENABLED = true
+local USE_HIDDEN_UI = true
+
+local HUB_NAME = "EGY Hub"
+local HUB_SUB = "by EGY"
+local VERSION = "v1.0"
+
+local OWNER_USER_ID = 5620830523
+local DB_URL = "https://egy-reports-default-rtdb.firebaseio.com"
+
+local VOLLEY_BOMB_PLACE_ID = 98979169190595
+local VOLLEY_BOMB_SCRIPT_URL = "https://scriptblox.com/raw/Volley-Bomb-keyless-script-237144"
+local TIKTOK_URL = "https://www.tiktok.com/@egy_team0"
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local function getGuiParent()
+    if USE_HIDDEN_UI then
+        local ok, hui = pcall(function()
+            return gethui and gethui()
+        end)
+        if ok and typeof(hui) == "Instance" then
+            return hui
+        end
+    end
+    return PlayerGui
+end
+local GuiParent = getGuiParent()
+
+local COLORS = {
+    Window = Color3.fromRGB(20, 20, 25),
+    Side = Color3.fromRGB(26, 26, 33),
+    Card = Color3.fromRGB(32, 32, 40),
+    Accent = Color3.fromRGB(225, 40, 75),
+    Gold = Color3.fromRGB(230, 185, 45),
+    Green = Color3.fromRGB(0, 255, 110),
+    Off = Color3.fromRGB(70, 70, 82),
+    Text = Color3.fromRGB(235, 235, 240),
+    Muted = Color3.fromRGB(150, 150, 165),
+}
+
+local function destroyOld(name)
+    for _, container in ipairs({ GuiParent, PlayerGui }) do
+        local found = container:FindFirstChild(name)
+        if found then found:Destroy() end
+    end
+end
+destroyOld("EGY_Hub")
+destroyOld("EGY_Intro")
+destroyOld("EGY_Loading")
+
+local function new(class, props, parent)
+    local inst = Instance.new(class)
+    for key, value in pairs(props) do
+        inst[key] = value
+    end
+    inst.Parent = parent
+    return inst
+end
+
+local function round(inst, radius)
+    return new("UICorner", { CornerRadius = UDim.new(0, radius) }, inst)
+end
+
+local function label(parent, props)
+    local p = {
+        BackgroundTransparency = 1,
+        TextColor3 = COLORS.Text,
+        Font = Enum.Font.Gotham,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+    }
+    for key, value in pairs(props) do
+        p[key] = value
+    end
+    return new("TextLabel", p, parent)
+end
+
+local function tw(obj, duration, props, style, direction)
+    local tween = TweenService:Create(obj, TweenInfo.new(
+        duration,
+        style or Enum.EasingStyle.Quad,
+        direction or Enum.EasingDirection.Out
+    ), props)
+    tween:Play()
+    return tween
+end
+
+local function notifyUser(title, text, duration)
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = title or HUB_NAME,
+            Text = text or "",
+            Duration = duration or 5,
+        })
+    end)
+end
+
+local ReportsDB = {}
+
+local function getExecutorRequest()
+    if typeof(request) == "function" then
+        return request
+    end
+    if typeof(http_request) == "function" then
+        return http_request
+    end
+    if typeof(http) == "table" and typeof(http.request) == "function" then
+        return http.request
+    end
+    if typeof(syn) == "table" and typeof(syn.request) == "function" then
+        return syn.request
+    end
+    return nil
+end
+
+local function httpRequestRaw(method, url, jsonBody)
+    local reqFn = getExecutorRequest()
+    if reqFn then
+        local ok, res = pcall(function()
+            local opts = {
+                Url = url,
+                Method = method,
+            }
+            if jsonBody ~= nil then
+                opts.Headers = { ["Content-Type"] = "application/json" }
+                opts.Body = jsonBody
+            end
+            return reqFn(opts)
+        end)
+        if not ok then
+            return false, tostring(res)
+        end
+        if typeof(res) == "table" then
+            local code = tonumber(res.StatusCode) or 200
+            if code >= 200 and code < 300 then
+                return true, tostring(res.Body or "")
+            end
+            return false, "HTTP " .. tostring(code) .. ": " .. tostring(res.Body or "")
+        end
+        return true, tostring(res)
+    end
+
+    if method == "POST" then
+        local ok, result = pcall(function()
+            return HttpService:PostAsync(url, jsonBody or "{}", Enum.HttpContentType.ApplicationJson)
+        end)
+        return ok, tostring(result)
+    elseif method == "PUT" then
+        local ok, result = pcall(function()
+            return HttpService:RequestAsync({
+                Url = url,
+                Method = "PUT",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = jsonBody or "{}",
+            })
+        end)
+        if not ok then
+            return false, tostring(result)
+        end
+        return result.Success, tostring(result.Body or "")
+    elseif method == "DELETE" then
+        local ok, result = pcall(function()
+            return HttpService:RequestAsync({
+                Url = url,
+                Method = "DELETE",
+            })
+        end)
+        if not ok then
+            return false, tostring(result)
+        end
+        return result.Success, tostring(result.Body or "")
+    else
+        local ok, result = pcall(function()
+            return HttpService:GetAsync(url)
+        end)
+        return ok, tostring(result)
+    end
+end
+
+function ReportsDB.Send(issueType, details, mapName)
+    if typeof(issueType) ~= "string" or issueType:match("^%s*$") then
+        return false, "اختر مشكلتك عن إيه أولاً."
+    end
+    if typeof(details) ~= "string" or details:match("^%s*$") then
+        return false, "اشرح مشكلتك أولاً."
+    end
+    if typeof(mapName) ~= "string" or mapName:match("^%s*$") then
+        return false, "اكتب اسم الماب أولاً."
+    end
+
+    local url = DB_URL .. "/reports.json"
+    local payload = HttpService:JSONEncode({
+        fromUserId = LocalPlayer.UserId,
+        fromUsername = LocalPlayer.Name,
+        issueType = issueType,
+        details = details,
+        mapName = mapName,
+        timestamp = os.time(),
+    })
+
+    return httpRequestRaw("POST", url, payload)
+end
+
+function ReportsDB.Fetch()
+    if LocalPlayer.UserId ~= OWNER_USER_ID then
+        return false, "غير مسموح إلا للمالك."
+    end
+
+    local url = DB_URL .. "/reports.json"
+    local ok, raw = httpRequestRaw("GET", url)
+    if not ok then
+        return false, raw
+    end
+
+    if raw == "" or raw == "null" then
+        return true, {}
+    end
+
+    local decodeOk, decoded = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+
+    if not decodeOk then
+        return false, "خطأ في قراءة البيانات."
+    end
+
+    return true, decoded
+end
+
+function ReportsDB.ResolveAndDelete(reportKey, targetUserId)
+    if LocalPlayer.UserId ~= OWNER_USER_ID then
+        return false, "غير مسموح إلا للمالك."
+    end
+    if not reportKey or tostring(reportKey) == "" then
+        return false, "معرف البلاغ غير موجود."
+    end
+
+    local delUrl = DB_URL .. "/reports/" .. tostring(reportKey) .. ".json"
+    local delOk, delErr = httpRequestRaw("DELETE", delUrl)
+    if not delOk then
+        return false, delErr
+    end
+
+    local uid = tonumber(targetUserId)
+    if uid then
+        local resolvedUrl = DB_URL .. "/resolvedUsers/" .. tostring(uid) .. ".json"
+        local body = HttpService:JSONEncode({
+            userId = uid,
+            resolvedAt = os.time(),
+            notified = false,
+        })
+        httpRequestRaw("PUT", resolvedUrl, body)
+    end
+
+    return true, "تم الحذف"
+end
+
+function ReportsDB.CheckAndConsumeResolvedNotice()
+    local uid = tostring(LocalPlayer.UserId)
+    local url = DB_URL .. "/resolvedUsers/" .. uid .. ".json"
+    local ok, raw = httpRequestRaw("GET", url)
+    if not ok or raw == "" or raw == "null" then
+        return false
+    end
+
+    local decodeOk, decoded = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if decodeOk and typeof(decoded) == "table" then
+        httpRequestRaw("DELETE", url)
+        return true
+    end
+    return false
+end
+
+local Loading = {}
+Loading.Title         = "EGY HUB"
+Loading.Accent        = COLORS.Gold
+Loading.Success       = Color3.fromRGB(0, 255, 100)
+Loading.Background    = Color3.fromRGB(0, 0, 0)
+Loading.BarBackground = Color3.fromRGB(30, 30, 30)
+Loading.TextColor     = Color3.fromRGB(255, 255, 255)
+Loading.CompletedText = "\226\156\147 \157\165\160 \157\157\158\160\161\158"
+Loading.AutoStart     = false
+Loading.AutoHide      = true
+Loading.Speed         = 0.015
+
+local loadState = {
+    gui        = nil,
+    bg         = nil,
+    title      = nil,
+    barBG      = nil,
+    barFill    = nil,
+    percent    = nil,
+    progress   = 0,
+    completed  = false,
+    destroyed  = false,
+    playing    = false,
+    sweeping   = false,
+}
+
+local function makeLoadingGui()
+    if loadState.gui then return loadState.gui end
+    if GuiParent:FindFirstChild("EGY_Loading") then
+        GuiParent.EGY_Loading:Destroy()
+    end
+
+    local gui = new("ScreenGui", {
+        Name           = "EGY_Loading",
+        ResetOnSpawn   = false,
+        IgnoreGuiInset = true,
+        DisplayOrder   = 999,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, GuiParent)
+
+    local bg = new("Frame", {
+        Name                  = "BG",
+        Size                  = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3      = Loading.Background,
+        BorderSizePixel       = 0,
+        BackgroundTransparency = 1,
+        ZIndex                = 1,
+    }, gui)
+
+    local centerBox = new("Frame", {
+        Name                  = "CenterBox",
+        AnchorPoint           = Vector2.new(0.5, 0.5),
+        Size                  = UDim2.new(0, 350, 0, 100),
+        Position              = UDim2.new(0.5, 0, 0.5, 0),
+        BackgroundTransparency = 1,
+        ZIndex                = 2,
+    }, bg)
+
+    local title = new("TextLabel", {
+        Name                  = "Title",
+        AnchorPoint           = Vector2.new(0.5, 0.5),
+        Size                  = UDim2.new(1, 0, 0, 30),
+        Position              = UDim2.new(0.5, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Text                  = Loading.Title,
+        TextColor3            = Loading.Accent,
+        Font                  = Enum.Font.GothamBold,
+        TextSize              = 24,
+        TextTransparency      = 1,
+        ZIndex                = 3,
+    }, centerBox)
+
+    local barBG = new("Frame", {
+        Name                  = "BarBG",
+        AnchorPoint           = Vector2.new(0.5, 0.5),
+        Size                  = UDim2.new(0, 300, 0, 12),
+        Position              = UDim2.new(0.5, 0, 0, 45),
+        BackgroundColor3      = Loading.BarBackground,
+        BorderSizePixel       = 0,
+        BackgroundTransparency = 1,
+        ZIndex                = 3,
+    }, centerBox)
+    round(barBG, 100)
+
+    local barFill = new("Frame", {
+        Name                  = "BarFill",
+        Size                  = UDim2.new(0, 0, 1, 0),
+        BackgroundColor3      = Loading.Accent,
+        BorderSizePixel       = 0,
+        ZIndex                = 4,
+    }, barBG)
+    round(barFill, 100)
+
+    local percent = new("TextLabel", {
+        Name                  = "Percent",
+        AnchorPoint           = Vector2.new(0.5, 0.5),
+        Size                  = UDim2.new(1, 0, 0, 20),
+        Position              = UDim2.new(0.5, 0, 0, 80),
+        BackgroundTransparency = 1,
+        Text                  = "0%",
+        TextColor3            = Loading.TextColor,
+        Font                  = Enum.Font.GothamBold,
+        TextSize              = 14,
+        TextTransparency      = 1,
+        ZIndex                = 3,
+    }, centerBox)
+
+    loadState.gui     = gui
+    loadState.bg      = bg
+    loadState.title   = title
+    loadState.barBG   = barBG
+    loadState.barFill = barFill
+    loadState.percent = percent
+
+    return gui
+end
+
+function Loading.Play()
+    if loadState.playing then return end
+    loadState.playing = true
+    makeLoadingGui()
+
+    task.spawn(function()
+        tw(loadState.bg, 0.4, { BackgroundTransparency = 0 })
+        task.wait(0.2)
+        tw(loadState.title, 0.3, { TextTransparency = 0 })
+        task.wait(0.15)
+        tw(loadState.barBG, 0.3, { BackgroundTransparency = 0 })
+        tw(loadState.percent, 0.3, { TextTransparency = 0 })
+    end)
+end
+
+function Loading.Set(pct)
+    pct = tonumber(pct) or 0
+    if pct < 0 then pct = 0 end
+    if pct > 100 then pct = 100 end
+    loadState.progress = pct
+
+    if loadState.barFill then
+        loadState.barFill.Size = UDim2.new(pct / 100, 0, 1, 0)
+    end
+    if loadState.percent then
+        loadState.percent.Text = tostring(math.floor(pct)) .. "%"
+    end
+end
+
+function Loading.Done()
+    if loadState.completed then return end
+    loadState.completed = true
+    loadState.sweeping = false
+    makeLoadingGui()
+
+    task.spawn(function()
+        if not loadState.gui or loadState.destroyed then return end
+
+        loadState.percent.Text = Loading.CompletedText
+        loadState.percent.TextColor3 = Loading.Success
+
+        tw(loadState.barFill, 0.15, { BackgroundColor3 = Loading.Success })
+        task.wait(0.15)
+
+        tw(loadState.barFill, 0.15, {
+            BackgroundColor3 = Loading.TextColor,
+            Size = UDim2.new(1, 0, 2, 0),
+        })
+        tw(loadState.barBG, 0.15, {
+            BackgroundTransparency = 0.5,
+            Size = UDim2.new(0, 340, 0, 14),
+        })
+        task.wait(0.2)
+
+        tw(loadState.barFill, 0.2, {
+            BackgroundColor3 = Loading.Success,
+            Size = UDim2.new(1, 0, 1, 0),
+        })
+        tw(loadState.barBG, 0.2, {
+            BackgroundTransparency = 0,
+            Size = UDim2.new(0, 300, 0, 12),
+        })
+        task.wait(0.3)
+
+        local ring = new("Frame", {
+            Name                  = "ExpandRing",
+            AnchorPoint           = Vector2.new(0.5, 0.5),
+            Size                  = loadState.barBG.Size,
+            Position              = loadState.barBG.Position,
+            BackgroundColor3      = Loading.Success,
+            BorderSizePixel       = 0,
+            BackgroundTransparency = 0.3,
+            ZIndex                = 5,
+        }, loadState.barBG.Parent)
+        round(ring, 100)
+
+        tw(ring, 0.6, {
+            Size = UDim2.new(0, 900, 0, 40),
+            BackgroundTransparency = 1,
+        })
+
+        tw(loadState.title, 0.5, { TextTransparency = 1, TextSize = 32 })
+        tw(loadState.percent, 0.4, { TextTransparency = 1 })
+        tw(loadState.barFill, 0.4, { BackgroundTransparency = 1 })
+        tw(loadState.barBG, 0.4, { BackgroundTransparency = 1 })
+    end)
+end
+
+function Loading.Hide()
+    if loadState.destroyed then return end
+    loadState.destroyed = true
+    makeLoadingGui()
+
+    task.spawn(function()
+        if not loadState.gui or not loadState.bg then return end
+        tw(loadState.bg, 0.5, { BackgroundTransparency = 1 })
+        task.wait(0.7)
+        pcall(function() loadState.gui:Destroy() end)
+        loadState.gui = nil
+        loadState.bg = nil
+        loadState.playing = false
+    end)
+end
+
+if INTRO_ENABLED then
+    local ok, err = pcall(function()
+        Loading.Play()
+        task.wait(0.45)
+        for i = 0, 100 do
+            Loading.Set(i)
+            task.wait(Loading.Speed)
+        end
+        Loading.Done()
+        task.wait(1.0)
+        Loading.Hide()
+    end)
+    if not ok then
+        warn("[EGY Hub] loading error:", err)
+    end
+    destroyOld("EGY_Loading")
+end
+
+local ScreenGui = new("ScreenGui", {
+    Name = "EGY_Hub",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, GuiParent)
+
+local conns = {}
+local hubClosed = false
+local currentLang = "ar"
+local applyLanguage
+local Main
+
+local function disconnectAllConns()
+    for _, c in ipairs(conns) do
+        pcall(function() c:Disconnect() end)
+    end
+    table.clear(conns)
+end
+
+local function playMenuCloseAnimation(frame)
+    if not frame or not frame.Parent then return end
+    local stroke = frame:FindFirstChildOfClass("UIStroke")
+    local origPos = frame.Position
+    tw(frame, 0.22, {
+        Size = UDim2.new(0, 10, 0, 10),
+        Position = UDim2.new(origPos.X.Scale, origPos.X.Offset, origPos.Y.Scale, origPos.Y.Offset + 24),
+        BackgroundTransparency = 1,
+    }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+    if stroke then
+        tw(stroke, 0.18, { Transparency = 1 })
+    end
+    for _, desc in ipairs(frame:GetDescendants()) do
+        if desc:IsA("GuiObject") and desc.BackgroundTransparency < 1 then
+            tw(desc, 0.16, { BackgroundTransparency = 1 })
+        end
+        if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
+            tw(desc, 0.16, { TextTransparency = 1 })
+        elseif desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
+            tw(desc, 0.16, { ImageTransparency = 1 })
+        elseif desc:IsA("UIStroke") then
+            tw(desc, 0.16, { Transparency = 1 })
+        end
+    end
+    task.wait(0.24)
+end
+
+local function showBottomRightToast(arText, enText, duration)
+    local parent = getGuiParent()
+    local oldToast = parent:FindFirstChild("EGY_BottomRightToast")
+    if oldToast then
+        oldToast:Destroy()
+    end
+
+    local toastGui = new("ScreenGui", {
+        Name = "EGY_BottomRightToast",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        DisplayOrder = 1000,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    }, parent)
+
+    local card = new("Frame", {
+        Name = "ToastCard",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -16, 1, 70),
+        Size = UDim2.new(0, 220, 0, 52),
+        BackgroundColor3 = COLORS.Card,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ZIndex = 10,
+    }, toastGui)
+    round(card, 8)
+    local stroke = new("UIStroke", {
+        Color = COLORS.Gold,
+        Thickness = 1.4,
+        Transparency = 1,
+    }, card)
+
+    local arLbl = label(card, {
+        Size = UDim2.new(1, -16, 0, 20),
+        Position = UDim2.new(0, 8, 0, 6),
+        Text = arText,
+        TextColor3 = COLORS.Gold,
+        Font = Enum.Font.GothamBold,
+        TextSize = 12,
+        TextTransparency = 1,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        ZIndex = 11,
+    })
+
+    local enLbl = label(card, {
+        Size = UDim2.new(1, -16, 0, 18),
+        Position = UDim2.new(0, 8, 0, 26),
+        Text = enText,
+        TextColor3 = COLORS.Text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextTransparency = 1,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 11,
+    })
+
+    task.spawn(function()
+        tw(card, 0.25, {
+            Position = UDim2.new(1, -16, 1, -16),
+            BackgroundTransparency = 0,
+        }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+        tw(stroke, 0.25, { Transparency = 0 })
+        tw(arLbl, 0.25, { TextTransparency = 0 })
+        tw(enLbl, 0.25, { TextTransparency = 0 })
+
+        task.wait(duration or 4)
+
+        tw(card, 0.25, {
+            Position = UDim2.new(1, -16, 1, 70),
+            BackgroundTransparency = 1,
+        }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        tw(stroke, 0.25, { Transparency = 1 })
+        tw(arLbl, 0.25, { TextTransparency = 1 })
+        tw(enLbl, 0.25, { TextTransparency = 1 })
+        task.wait(0.28)
+        pcall(function() toastGui:Destroy() end)
+    end)
+end
+
+local function closeHubWithAnimation(onClosed)
+    if hubClosed then return end
+    hubClosed = true
+
+    disconnectAllConns()
+    playMenuCloseAnimation(Main)
+
+    pcall(function()
+        ScreenGui:Destroy()
+    end)
+
+    if typeof(onClosed) == "function" then
+        onClosed()
+    end
+end
+
+local function closeHubAndLaunch(scriptUrl)
+    if hubClosed then return end
+    hubClosed = true
+
+    disconnectAllConns()
+    playMenuCloseAnimation(Main)
+
+    pcall(function()
+        ScreenGui:Destroy()
+    end)
+
+    showBottomRightToast("ريتش للكره", "Reach the ball", 4.5)
+
+    task.spawn(function()
+        loadstring(game:HttpGet(scriptUrl))()
+    end)
+end
+
+ScreenGui.Destroying:Connect(function()
+    disconnectAllConns()
+end)
+
+local function makeDraggable(handle, target)
+    local dragging = false
+    local dragStart, startPos
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+
+            local c
+            c = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    c:Disconnect()
+                end
+            end)
+        end
+    end)
+
+    table.insert(conns, UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
+        end
+    end))
+end
+
+local function createLogo(parent, px, corner, strokeThickness)
+    local CANVAS = 1254
+    local BG = Color3.fromRGB(0, 0, 0)
+    local WHITE = Color3.fromRGB(240, 240, 240)
+    local YEL = COLORS.Gold
+
+    local logo = new("Frame", {
+        Name = "EGY_Logo",
+        Size = UDim2.new(0, px, 0, px),
+        BackgroundColor3 = BG,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, parent)
+    new("UICorner", { CornerRadius = corner }, logo)
+    new("UIStroke", { Color = YEL, Thickness = strokeThickness }, logo)
+
+    local function S(v)
+        return v / CANVAS
+    end
+
+    local function rect(x1, y1, x2, y2, color, z)
+        return new("Frame", {
+            Position = UDim2.fromScale(S(x1), S(y1)),
+            Size = UDim2.fromScale(S(x2 - x1), S(y2 - y1)),
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+            ZIndex = z or 1,
+        }, logo)
+    end
+
+    local function piece(x1, y1, x2, y2, color, cuts, z)
+        local w, h = x2 - x1, y2 - y1
+        local f = rect(x1, y1, x2, y2, color, z)
+        f.ClipsDescendants = true
+        for cornerName, leg in pairs(cuts) do
+            local cx = (cornerName == "tl" or cornerName == "bl") and 0 or w
+            local cy = (cornerName == "tl" or cornerName == "tr") and 0 or h
+            local side = leg * math.sqrt(2)
+            new("Frame", {
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(cx / w, cy / h),
+                Size = UDim2.fromScale(side / w, side / h),
+                Rotation = 45,
+                BackgroundColor3 = BG,
+                BorderSizePixel = 0,
+                ZIndex = z or 1,
+            }, f)
+        end
+        return f
+    end
+
+    local function stripe(cx, cy, len, thick, color)
+        return new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(S(cx), S(cy)),
+            Size = UDim2.fromScale(S(len), S(thick)),
+            Rotation = -45,
+            BackgroundColor3 = color,
+            BorderSizePixel = 0,
+            ZIndex = 1,
+        }, logo)
+    end
+
+    stripe(81, 81, 420, 60, YEL)
+    stripe(136, 136, 420, 6, YEL)
+    stripe(1170, 1170, 420, 60, YEL)
+    stripe(1100, 1100, 420, 6, YEL)
+
+    piece(145, 400, 480, 465, WHITE, { tl = 60, br = 65 }, 2)
+    piece(85, 497, 400, 557, WHITE, { tl = 60, tr = 55 }, 2)
+    piece(120, 590, 480, 657, WHITE, { bl = 65, tr = 65 }, 2)
+
+    piece(425, 397, 545, 658, YEL, { tl = 100, bl = 100 }, 3)
+    piece(525, 397, 800, 460, YEL, { br = 62 }, 3)
+    piece(535, 595, 805, 658, YEL, {}, 3)
+    piece(725, 495, 805, 658, YEL, {}, 3)
+    piece(585, 495, 805, 550, YEL, { tl = 55 }, 3)
+
+    local yClip = rect(805, 395, 1170, 555, BG, 4)
+    yClip.BackgroundTransparency = 1
+    yClip.ClipsDescendants = true
+    local function arm(cx, cy, rot)
+        new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(cx / 365, cy / 160),
+            Size = UDim2.fromScale(300 / 365, 60 / 160),
+            Rotation = rot,
+            BackgroundColor3 = WHITE,
+            BorderSizePixel = 0,
+        }, yClip)
+    end
+    arm(113, 82, 45)
+    arm(239, 76, -45)
+    piece(930, 500, 1005, 690, WHITE, { br = 60 }, 4)
+
+    rect(90, 725, 310, 740, YEL, 2)
+    rect(930, 725, 1158, 740, YEL, 2)
+    new("TextLabel", {
+        Position = UDim2.fromScale(S(330), S(690)),
+        Size = UDim2.fromScale(S(594), S(100)),
+        BackgroundTransparency = 1,
+        Text = "T E A M",
+        TextColor3 = WHITE,
+        Font = Enum.Font.GothamBlack,
+        TextSize = math.max(1, math.floor(11 * px / 118 + 0.5)),
+        TextXAlignment = Enum.TextXAlignment.Center,
+        TextYAlignment = Enum.TextYAlignment.Center,
+        ZIndex = 2,
+    }, logo)
+
+    return logo
+end
+
+Main = new("Frame", {
+    Name = "Main",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.new(0.5, 0, 0.5, 0),
+    Size = UDim2.new(0, 520, 0.92, 0),
+    BackgroundColor3 = COLORS.Window,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+}, ScreenGui)
+round(Main, 10)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1.5 }, Main)
+new("UISizeConstraint", { MinSize = Vector2.new(520, 200), MaxSize = Vector2.new(520, 440) }, Main)
+
+local TopBar = new("Frame", {
+    Size = UDim2.new(1, 0, 0, 34),
+    BackgroundColor3 = COLORS.Window,
+    BorderSizePixel = 0,
+    ZIndex = 2,
+}, Main)
+
+local DragArea = new("Frame", {
+    Size = UDim2.new(1, -116, 1, 0),
+    BackgroundTransparency = 1,
+    ZIndex = 3,
+}, TopBar)
+
+local HeaderLogo = createLogo(DragArea, 26, UDim.new(0.5, 0), 1)
+HeaderLogo.Position = UDim2.new(0, 8, 0.5, -13)
+HeaderLogo.ZIndex = 4
+
+label(DragArea, { Size = UDim2.new(0, 64, 0, 14), Position = UDim2.new(0, 42, 0, 4), Text = HUB_NAME, Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 3 })
+label(DragArea, { Size = UDim2.new(0, 64, 0, 12), Position = UDim2.new(0, 42, 0, 18), Text = HUB_SUB, TextColor3 = COLORS.Muted, TextSize = 9, ZIndex = 3 })
+
+local Badge = new("Frame", {
+    Size = UDim2.new(0, 30, 0, 14),
+    Position = UDim2.new(0, 108, 0.5, -7),
+    BackgroundColor3 = COLORS.Accent,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+}, DragArea)
+round(Badge, 7)
+label(Badge, { Size = UDim2.new(1, 0, 1, 0), Text = VERSION, Font = Enum.Font.GothamBold, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 })
+
+makeDraggable(DragArea, Main)
+
+local function createEgyptFlag(parent, xOffset)
+    local holder = new("Frame", {
+        Size = UDim2.new(0, 22, 0, 16),
+        Position = UDim2.new(1, xOffset, 0.5, -8),
+        BackgroundColor3 = Color3.fromRGB(240, 240, 240),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 5,
+    }, parent)
+    round(holder, 3)
+    local st = new("UIStroke", { Color = COLORS.Gold, Thickness = 1 }, holder)
+
+    new("Frame", { Size = UDim2.new(1, 0, 1/3, 0), Position = UDim2.new(0, 0, 0, 0), BackgroundColor3 = Color3.fromRGB(205, 25, 35), BorderSizePixel = 0, ZIndex = 6 }, holder)
+    new("Frame", { Size = UDim2.new(1, 0, 1/3, 0), Position = UDim2.new(0, 0, 1/3, 0), BackgroundColor3 = Color3.fromRGB(245, 245, 245), BorderSizePixel = 0, ZIndex = 6 }, holder)
+    new("Frame", { Size = UDim2.new(1, 0, 1/3, 0), Position = UDim2.new(0, 0, 2/3, 0), BackgroundColor3 = Color3.fromRGB(15, 15, 18), BorderSizePixel = 0, ZIndex = 6 }, holder)
+    new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(0, 4, 0, 4), BackgroundColor3 = COLORS.Gold, BorderSizePixel = 0, ZIndex = 7 }, holder)
+
+    local btn = new("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", BorderSizePixel = 0, ZIndex = 8 }, holder)
+    return btn, st
+end
+
+local function createUSFlag(parent, xOffset)
+    local holder = new("Frame", {
+        Size = UDim2.new(0, 22, 0, 16),
+        Position = UDim2.new(1, xOffset, 0.5, -8),
+        BackgroundColor3 = Color3.fromRGB(245, 245, 245),
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        ZIndex = 5,
+    }, parent)
+    round(holder, 3)
+    local st = new("UIStroke", { Color = COLORS.Muted, Thickness = 1 }, holder)
+
+    for s = 0, 6 do
+        new("Frame", {
+            Size = UDim2.new(1, 0, 1/13, 0),
+            Position = UDim2.new(0, 0, (s * 2) / 13, 0),
+            BackgroundColor3 = Color3.fromRGB(190, 25, 40),
+            BorderSizePixel = 0,
+            ZIndex = 6,
+        }, holder)
+    end
+
+    local canton = new("Frame", {
+        Size = UDim2.new(0.46, 0, 7/13, 0),
+        Position = UDim2.new(0, 0, 0, 0),
+        BackgroundColor3 = Color3.fromRGB(25, 55, 130),
+        BorderSizePixel = 0,
+        ZIndex = 7,
+    }, holder)
+
+    for _, pos in ipairs({
+        UDim2.new(0.25, 0, 0.25, 0),
+        UDim2.new(0.75, 0, 0.25, 0),
+        UDim2.new(0.5, 0, 0.5, 0),
+        UDim2.new(0.25, 0, 0.75, 0),
+        UDim2.new(0.75, 0, 0.75, 0),
+    }) do
+        new("Frame", {
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = pos,
+            Size = UDim2.new(0, 2, 0, 2),
+            BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+            BorderSizePixel = 0,
+            ZIndex = 8,
+        }, canton)
+    end
+
+    local btn = new("TextButton", { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, Text = "", BorderSizePixel = 0, ZIndex = 9 }, holder)
+    return btn, st
+end
+
+local EgFlagBtn, EgFlagStroke = createEgyptFlag(TopBar, -108)
+local UsFlagBtn, UsFlagStroke = createUSFlag(TopBar, -82)
+
+local function controlButton(text, xOffset)
+    local btn = new("TextButton", {
+        Size = UDim2.new(0, 22, 0, 22),
+        Position = UDim2.new(1, xOffset, 0.5, -11),
+        BackgroundColor3 = COLORS.Card,
+        Text = text,
+        TextColor3 = COLORS.Text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, TopBar)
+    round(btn, 6)
+    return btn
+end
+
+local MinBtn = controlButton("_", -56)
+local CloseBtn = controlButton("x", -30)
+
+new("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    Position = UDim2.new(0, 0, 0, 34),
+    BackgroundColor3 = COLORS.Gold,
+    BorderSizePixel = 0,
+    ZIndex = 2,
+}, Main)
+
+local TabBar = new("Frame", {
+    Name = "TabBar",
+    Size = UDim2.new(1, 0, 0, 30),
+    Position = UDim2.new(0, 0, 0, 35),
+    BackgroundColor3 = COLORS.Side,
+    BorderSizePixel = 0,
+    ZIndex = 4,
+}, Main)
+
+local TabListLayout = new("UIListLayout", {
+    FillDirection = Enum.FillDirection.Horizontal,
+    HorizontalAlignment = Enum.HorizontalAlignment.Left,
+    VerticalAlignment = Enum.VerticalAlignment.Center,
+    Padding = UDim.new(0, 6),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, TabBar)
+new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingTop = UDim.new(0, 2) }, TabBar)
+
+local Content = new("Frame", {
+    Name = "ContentArea",
+    Size = UDim2.new(1, 0, 1, -65),
+    Position = UDim2.new(0, 0, 0, 65),
+    BackgroundTransparency = 1,
+}, Main)
+
+local TAB_NAMES = { "Home", "Scriptz", "البلاغات / Reports", "من نحن / About Us" }
+local Pages, TabButtons = {}, {}
+
+local refreshOwnerInbox
+local playScriptzAnimation
+
+local function selectTab(name)
+    for tabName, page in pairs(Pages) do
+        page.Visible = (tabName == name)
+    end
+    for tabName, btn in pairs(TabButtons) do
+        local active = (tabName == name)
+        TweenService:Create(btn, TweenInfo.new(0.15), {
+            BackgroundColor3 = active and COLORS.Card or COLORS.Side,
+            TextColor3 = active and COLORS.Text or COLORS.Muted,
+        }):Play()
+    end
+    if name == "Scriptz" and playScriptzAnimation then
+        playScriptzAnimation()
+    end
+    if name == "البلاغات / Reports" and LocalPlayer.UserId == OWNER_USER_ID and refreshOwnerInbox then
+        refreshOwnerInbox()
+    end
+end
+
+for i, name in ipairs(TAB_NAMES) do
+    local tabWidth = (name == "من نحن / About Us" or name == "البلاغات / Reports") and 118 or 85
+    local btn = new("TextButton", {
+        Name = name,
+        LayoutOrder = i,
+        Size = UDim2.new(0, tabWidth, 0, 24),
+        BackgroundColor3 = COLORS.Side,
+        Text = name,
+        TextColor3 = COLORS.Muted,
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        AutoButtonColor = false,
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, TabBar)
+    round(btn, 6)
+    TabButtons[name] = btn
+
+    local page = new("ScrollingFrame", {
+        Name = name,
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Visible = false,
+    }, Content)
+    new("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, page)
+    new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 8) }, page)
+    Pages[name] = page
+
+    btn.MouseButton1Click:Connect(function()
+        selectTab(name)
+    end)
+end
+
+local profileCard = new("Frame", {
+    Size = UDim2.new(1, 0, 0, 100),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+}, Pages["Home"])
+round(profileCard, 8)
+
+local avatarImg = new("ImageLabel", {
+    Size = UDim2.new(0, 64, 0, 64),
+    Position = UDim2.new(0, 12, 0, 18),
+    BackgroundColor3 = Color3.fromRGB(45, 45, 55),
+    ImageColor3 = Color3.new(1, 1, 1),
+    Image = "",
+    BorderSizePixel = 0,
+}, profileCard)
+round(avatarImg, 32)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1.5 }, avatarImg)
+
+local function loadAvatar()
+    local url = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LocalPlayer.UserId) .. "&w=150&h=150"
+    avatarImg.Image = url
+    task.spawn(function()
+        for _ = 1, 6 do
+            if avatarImg.IsLoaded then
+                break
+            end
+            avatarImg.Image = ""
+            task.wait(0.15)
+            avatarImg.Image = url
+            task.wait(0.5)
+        end
+    end)
+end
+loadAvatar()
+
+label(profileCard, {
+    Size = UDim2.new(0, 200, 0, 22),
+    Position = UDim2.new(0, 86, 0, 22),
+    Text = LocalPlayer.DisplayName,
+    Font = Enum.Font.GothamBold,
+    TextSize = 16,
+})
+
+label(profileCard, {
+    Size = UDim2.new(0, 200, 0, 18),
+    Position = UDim2.new(0, 86, 0, 46),
+    Text = "@" .. LocalPlayer.Name,
+    TextColor3 = COLORS.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+})
+
+local infoRow = new("Frame", {
+    Size = UDim2.new(1, 0, 0, 65),
+    Position = UDim2.new(0, 0, 0, 115),
+    BackgroundTransparency = 1,
+}, Pages["Home"])
+
+local execBox = new("Frame", {
+    Size = UDim2.new(0, 110, 1, 0),
+    Position = UDim2.new(0, 0, 0, 0),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+}, infoRow)
+round(execBox, 8)
+local execTitleLbl = label(execBox, { Size = UDim2.new(1, -12, 0, 14), Position = UDim2.new(0, 10, 0, 10), Text = "EXECUTOR", TextColor3 = COLORS.Muted, Font = Enum.Font.GothamBold, TextSize = 9 })
+label(execBox, { Size = UDim2.new(1, -12, 0, 22), Position = UDim2.new(0, 10, 0, 28), Text = "Delta", TextColor3 = COLORS.Text, Font = Enum.Font.GothamBold, TextSize = 14 })
+new("UIStroke", { Color = COLORS.Accent, Thickness = 1 }, execBox)
+
+local linkBox = new("Frame", {
+    Size = UDim2.new(1, -120, 1, 0),
+    Position = UDim2.new(0, 120, 0, 0),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+}, infoRow)
+round(linkBox, 8)
+local linkTitleLbl = label(linkBox, { Size = UDim2.new(1, -16, 0, 14), Position = UDim2.new(0, 12, 0, 10), Text = "TIKTOK CHANNEL", TextColor3 = COLORS.Gold, Font = Enum.Font.GothamBold, TextSize = 9 })
+label(linkBox, { Size = UDim2.new(1, -16, 0, 22), Position = UDim2.new(0, 12, 0, 28), Text = "tiktok.com/@egy_team0", TextColor3 = COLORS.Text, Font = Enum.Font.GothamBold, TextSize = 12 })
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1 }, linkBox)
+
+local function openExternalLink(url)
+    local env = typeof(getgenv) == "function" and getgenv() or _G
+    for _, name in ipairs({ "openurl", "open_url", "OpenUrl" }) do
+        local fn = env[name]
+        if typeof(fn) == "function" and pcall(fn, url) then
+            return true
+        end
+    end
+    for _, name in ipairs({ "setclipboard", "toclipboard", "set_clipboard" }) do
+        local fn = env[name]
+        if typeof(fn) == "function" and pcall(fn, url) then
+            notifyUser(HUB_NAME, currentLang == "en" and "Link copied to clipboard" or "تم نسخ الرابط، الصقه في المتصفح", 5)
+            return true
+        end
+    end
+    notifyUser(HUB_NAME, url, 8)
+    return false
+end
+
+local linkClickBtn = new("TextButton", {
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "",
+    BorderSizePixel = 0,
+    ZIndex = 5,
+}, linkBox)
+
+linkClickBtn.MouseButton1Click:Connect(function()
+    openExternalLink(TIKTOK_URL)
+end)
+
+local function isInVolleyBomb()
+    return tonumber(game.PlaceId) == VOLLEY_BOMB_PLACE_ID
+end
+
+local inVolleyMap = isInVolleyBomb()
+
+local scriptzPage = Pages["Scriptz"]
+local oldList = scriptzPage:FindFirstChildOfClass("UIListLayout")
+if oldList then oldList:Destroy() end
+
+-- شبكة: تبدأ من الشمال، وعند الامتلاء ينزل صف جديد تحت
+new("UIGridLayout", {
+    CellSize = UDim2.new(0, 88, 0, 88),
+    CellPadding = UDim2.new(0, 8, 0, 8),
+    FillDirection = Enum.FillDirection.Horizontal,
+    HorizontalAlignment = Enum.HorizontalAlignment.Left,
+    VerticalAlignment = Enum.VerticalAlignment.Top,
+    SortOrder = Enum.SortOrder.LayoutOrder,
+}, scriptzPage)
+
+local EXTRA_SLOTS = 10 -- غيّر العدد من هنا
+local scriptSlots = {}
+
+local function createSlot(order)
+    local slot = new("Frame", {
+        LayoutOrder = order,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+    }, scriptzPage)
+
+    local card = new("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundColor3 = COLORS.Card,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+    }, slot)
+    round(card, 8)
+
+    local stroke = new("UIStroke", {
+        Color = COLORS.Gold,
+        Thickness = 1.2,
+        Transparency = 1,
+    }, card)
+
+    local scale = new("UIScale", { Scale = 0 }, card)
+
+    local btn = new("TextButton", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Text = "",
+        BorderSizePixel = 0,
+        ZIndex = 5,
+    }, card)
+
+    table.insert(scriptSlots, { card = card, stroke = stroke, scale = scale })
+    return btn, stroke
+end
+
+-- المربع الأول: Volley Bomb (بدون صورة ولا اسم)
+local volleyBtn, volleyStroke = createSlot(1)
+if inVolleyMap then
+    volleyStroke.Color = COLORS.Green -- أخضر = أنت داخل الماب
+end
+
+volleyBtn.MouseButton1Click:Connect(function()
+    if not isInVolleyBomb() then
+        notifyUser(HUB_NAME, "You are not in the map (Volley Bomb).", 4)
+        return
+    end
+    closeHubAndLaunch(VOLLEY_BOMB_SCRIPT_URL)
+end)
+
+-- 10 مربعات فارغة
+for i = 1, EXTRA_SLOTS do
+    createSlot(i + 1)
+end
+
+-- أنيميشن الظهور واحد تلو الآخر
+local animToken = 0
+playScriptzAnimation = function()
+    animToken += 1
+    local token = animToken
+
+    for _, s in ipairs(scriptSlots) do
+        s.scale.Scale = 0
+        s.card.BackgroundTransparency = 1
+        s.stroke.Transparency = 1
+    end
+
+    task.spawn(function()
+        for _, s in ipairs(scriptSlots) do
+            if token ~= animToken or hubClosed then return end
+            tw(s.scale, 0.85, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+            tw(s.card, 0.75, { BackgroundTransparency = 0 })
+            tw(s.stroke, 0.75, { Transparency = 0 })
+            task.wait(0.28)
+        end
+    end)
+end
+
+local isOwner = (LocalPlayer.UserId == OWNER_USER_ID)
+local customTypingActive = false
+
+local FIELD_BG = Color3.fromRGB(28, 28, 36)
+local FIELD_LINE = Color3.fromRGB(58, 58, 70)
+
+local reportCard = new("Frame", {
+    LayoutOrder = 1,
+    Size = UDim2.new(1, 0, 0, 300),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+    ZIndex = 2,
+}, Pages["البلاغات / Reports"])
+round(reportCard, 8)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1 }, reportCard)
+
+local function formLabel(text, y)
+    return label(reportCard, {
+        Size = UDim2.new(0.64, -14, 0, 16),
+        Position = UDim2.new(0, 14, 0, y),
+        Text = text,
+        TextColor3 = COLORS.Gold,
+        TextSize = 11,
+        ZIndex = 3,
+    })
+end
+
+local function styleField(inst)
+    round(inst, 6)
+    new("UIStroke", { Color = FIELD_LINE, Thickness = 1 }, inst)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, inst)
+end
+
+-- المربع الفاضي على اليمين (من غير كتابة)
+local sideBox = new("Frame", {
+    Position = UDim2.new(0.64, 12, 0, 14),
+    Size = UDim2.new(0.36, -26, 0, 120),
+    BackgroundColor3 = Color3.fromRGB(38, 34, 24),
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+    ZIndex = 3,
+}, reportCard)
+round(sideBox, 6)
+new("UIStroke", { Color = Color3.fromRGB(110, 90, 30), Thickness = 1 }, sideBox)
+new("Frame", {
+    Size = UDim2.new(0, 3, 1, 0),
+    BackgroundColor3 = COLORS.Gold,
+    BorderSizePixel = 0,
+    ZIndex = 4,
+}, sideBox)
+
+-- 1) اختار النوع
+local typeLbl = formLabel("اختار النوع", 14)
+
+local issueSelectBtn = new("TextButton", {
+    Size = UDim2.new(0.64, -14, 0, 28),
+    Position = UDim2.new(0, 14, 0, 34),
+    BackgroundColor3 = FIELD_BG,
+    Text = "",
+    TextColor3 = COLORS.Text,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    ZIndex = 4,
+}, reportCard)
+styleField(issueSelectBtn)
+
+local issueArrow = label(reportCard, {
+    Size = UDim2.new(0, 20, 0, 28),
+    Position = UDim2.new(0.64, -30, 0, 34),
+    Text = "▼",
+    TextColor3 = COLORS.Muted,
+    TextSize = 9,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    ZIndex = 6,
+})
+
+local issueWriteBox = new("TextBox", {
+    Size = UDim2.new(0.64, -46, 0, 28),
+    Position = UDim2.new(0, 14, 0, 34),
+    BackgroundColor3 = FIELD_BG,
+    Text = "",
+    PlaceholderText = "اكتب مشكلتك هنا...",
+    PlaceholderColor3 = COLORS.Muted,
+    TextColor3 = COLORS.Text,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ClearTextOnFocus = false,
+    Visible = false,
+    BorderSizePixel = 0,
+    ZIndex = 5,
+}, reportCard)
+styleField(issueWriteBox)
+
+local reopenMenuBtn = new("TextButton", {
+    Size = UDim2.new(0, 28, 0, 28),
+    Position = UDim2.new(0.64, -30, 0, 34),
+    BackgroundColor3 = FIELD_BG,
+    Text = "▼",
+    TextColor3 = COLORS.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 9,
+    AutoButtonColor = false,
+    Visible = false,
+    BorderSizePixel = 0,
+    ZIndex = 5,
+}, reportCard)
+round(reopenMenuBtn, 6)
+new("UIStroke", { Color = FIELD_LINE, Thickness = 1 }, reopenMenuBtn)
+
+local choicesMenu = new("Frame", {
+    Size = UDim2.new(0.64, -14, 0, 84),
+    Position = UDim2.new(0, 14, 0, 64),
+    BackgroundColor3 = COLORS.Side,
+    BorderSizePixel = 0,
+    Visible = false,
+    ZIndex = 20,
+}, reportCard)
+round(choicesMenu, 6)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1.2 }, choicesMenu)
+new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, choicesMenu)
+new("UIPadding", { PaddingTop = UDim.new(0, 3), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4), PaddingBottom = UDim.new(0, 3) }, choicesMenu)
+
+local choice1Btn, choice2Btn, choice3Btn
+
+local function getDefaultIssuePrompt()
+    return ""
+end
+
+local function activateCustomIssueInput()
+    customTypingActive = true
+    issueSelectBtn.Visible = false
+    issueArrow.Visible = false
+    issueWriteBox.Visible = true
+    reopenMenuBtn.Visible = true
+    issueWriteBox.Text = ""
+    issueWriteBox:CaptureFocus()
+end
+
+local function deactivateCustomIssueInput(resetText)
+    customTypingActive = false
+    issueWriteBox.Visible = false
+    reopenMenuBtn.Visible = false
+    issueSelectBtn.Visible = true
+    issueArrow.Visible = true
+    if resetText then
+        issueSelectBtn.Text = getDefaultIssuePrompt()
+    end
+end
+
+local function makeChoiceBtn(order, text, customMode)
+    local b = new("TextButton", {
+        LayoutOrder = order,
+        Size = UDim2.new(1, 0, 0, 24),
+        BackgroundColor3 = COLORS.Card,
+        Text = text,
+        TextColor3 = COLORS.Text,
+        Font = Enum.Font.Gotham,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BorderSizePixel = 0,
+        ZIndex = 21,
+    }, choicesMenu)
+    round(b, 4)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 8) }, b)
+    b.MouseButton1Click:Connect(function()
+        choicesMenu.Visible = false
+        if customMode then
+            activateCustomIssueInput()
+        else
+            deactivateCustomIssueInput(false)
+            issueSelectBtn.Text = text
+        end
+    end)
+    return b
+end
+
+choice1Btn = makeChoiceBtn(1, "1 مشكلة في القائمه", false)
+choice2Btn = makeChoiceBtn(2, "2 مشكلة في الميزه", false)
+choice3Btn = makeChoiceBtn(3, "3 اكتب مشكلتك اذا لم تكن موجوده في الخيارات", true)
+
+issueSelectBtn.MouseButton1Click:Connect(function()
+    choicesMenu.Visible = not choicesMenu.Visible
+end)
+
+reopenMenuBtn.MouseButton1Click:Connect(function()
+    choicesMenu.Visible = not choicesMenu.Visible
+end)
+
+-- 2) اسم الماب
+local mapLbl = formLabel("اسم الماب", 72)
+
+local mapBox = new("TextBox", {
+    Size = UDim2.new(0.64, -14, 0, 28),
+    Position = UDim2.new(0, 14, 0, 92),
+    BackgroundColor3 = FIELD_BG,
+    Text = "",
+    PlaceholderText = "",
+    TextColor3 = COLORS.Text,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ClearTextOnFocus = false,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+}, reportCard)
+styleField(mapBox)
+
+-- 3) اشرح مشكلتك
+local explainLbl = formLabel("اشرح مشكلتك", 130)
+
+local explainBox = new("TextBox", {
+    Size = UDim2.new(0.64, -14, 0, 64),
+    Position = UDim2.new(0, 14, 0, 150),
+    BackgroundColor3 = FIELD_BG,
+    Text = "",
+    PlaceholderText = "",
+    TextColor3 = COLORS.Text,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    MultiLine = true,
+    TextWrapped = true,
+    ClearTextOnFocus = false,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+}, reportCard)
+styleField(explainBox)
+new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, explainBox)
+
+-- زر الإرسال
+local sendBtn = new("TextButton", {
+    Size = UDim2.new(0.64, -14, 0, 30),
+    Position = UDim2.new(0, 14, 0, 224),
+    BackgroundColor3 = COLORS.Accent,
+    Text = "إرسال البلاغ / Send Report",
+    TextColor3 = Color3.new(1, 1, 1),
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+}, reportCard)
+round(sendBtn, 6)
+
+local statusLbl = label(reportCard, {
+    Size = UDim2.new(1, -28, 0, 30),
+    Position = UDim2.new(0, 14, 0, 260),
+    Text = "",
+    TextColor3 = COLORS.Muted,
+    TextSize = 10,
+    TextWrapped = true,
+    TextTruncate = Enum.TextTruncate.None,
+    ZIndex = 3,
+})
+
+local inboxCard = new("Frame", {
+    LayoutOrder = 2,
+    Size = UDim2.new(1, 0, 0, 220),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+    Visible = isOwner,
+    ZIndex = 2,
+}, Pages["البلاغات / Reports"])
+round(inboxCard, 8)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1 }, inboxCard)
+
+local inboxTitleLbl = label(inboxCard, {
+    Size = UDim2.new(1, -20, 0, 24),
+    Position = UDim2.new(0, 10, 0, 8),
+    Text = "البلاغات الواردة",
+    TextColor3 = COLORS.Gold,
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+})
+
+local inboxList = new("ScrollingFrame", {
+    Size = UDim2.new(1, -20, 1, -42),
+    Position = UDim2.new(0, 10, 0, 36),
+    BackgroundColor3 = COLORS.Window,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 3,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ZIndex = 3,
+}, inboxCard)
+round(inboxList, 6)
+new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, inboxList)
+new("UIPadding", { PaddingTop = UDim.new(0, 6), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }, inboxList)
+
+local function clearInboxList()
+    for _, child in ipairs(inboxList:GetChildren()) do
+        if child:IsA("Frame") or child:IsA("TextLabel") then
+            child:Destroy()
+        end
+    end
+end
+
+local function addInboxMessage(text, color)
+    return label(inboxList, {
+        Size = UDim2.new(1, 0, 0, 28),
+        Text = text,
+        TextColor3 = color or COLORS.Muted,
+        TextSize = 10,
+        TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.None,
+    })
+end
+
+refreshOwnerInbox = function()
+    clearInboxList()
+    if not isOwner then
+        inboxCard.Visible = false
+        return
+    end
+    inboxCard.Visible = true
+    addInboxMessage(currentLang == "en" and "Loading reports..." or "جاري تحميل البلاغات...", COLORS.Gold)
+
+    task.spawn(function()
+        local ok, data = ReportsDB.Fetch()
+        clearInboxList()
+        if not ok then
+            addInboxMessage((currentLang == "en" and "Failed to load reports: " or "تعذر جلب البلاغات: ") .. tostring(data), COLORS.Accent)
+            return
+        end
+
+        if typeof(data) ~= "table" then
+            addInboxMessage(currentLang == "en" and "No reports available." or "لا توجد بلاغات حالياً.", COLORS.Muted)
+            return
+        end
+
+        local entries = {}
+        for key, item in pairs(data) do
+            if typeof(item) == "table" then
+                table.insert(entries, {
+                    key = tostring(key),
+                    item = item,
+                })
+            end
+        end
+
+        table.sort(entries, function(a, b)
+            return (tonumber(a.item.timestamp) or 0) > (tonumber(b.item.timestamp) or 0)
+        end)
+
+        if #entries == 0 then
+            addInboxMessage(currentLang == "en" and "No reports available." or "لا توجد بلاغات حالياً.", COLORS.Muted)
+            return
+        end
+
+        for idx, entry in ipairs(entries) do
+            local item = entry.item
+            local issue = tostring(item.issueType or (currentLang == "en" and "Unspecified" or "غير محدد"))
+            local mapN = tostring(item.mapName or (currentLang == "en" and "Unspecified" or "غير محدد"))
+            local desc = tostring(item.details or "")
+            local uidText = tostring(item.fromUserId or "")
+            local sender = tostring(item.fromUsername or "Unknown") .. " (" .. uidText .. ")"
+
+            local row = new("Frame", {
+                LayoutOrder = idx,
+                Size = UDim2.new(1, 0, 0, 64),
+                BackgroundColor3 = COLORS.Side,
+                BorderSizePixel = 0,
+            }, inboxList)
+            round(row, 6)
+            new("UIStroke", { Color = COLORS.Gold, Thickness = 0.8 }, row)
+
+            local delBtn = new("TextButton", {
+                Size = UDim2.new(0, 22, 0, 22),
+                Position = UDim2.new(1, -28, 0, 6),
+                BackgroundColor3 = COLORS.Accent,
+                Text = "×",
+                TextColor3 = Color3.new(1, 1, 1),
+                Font = Enum.Font.GothamBold,
+                TextSize = 13,
+                BorderSizePixel = 0,
+                ZIndex = 5,
+            }, row)
+            round(delBtn, 5)
+
+            label(row, {
+                Size = UDim2.new(1, -40, 0, 16),
+                Position = UDim2.new(0, 8, 0, 4),
+                Text = "#" .. tostring(idx) .. " | " .. issue .. " | " .. (currentLang == "en" and "Map: " or "الماب: ") .. mapN,
+                TextColor3 = COLORS.Gold,
+                Font = Enum.Font.GothamBold,
+                TextSize = 10,
+            })
+
+            label(row, {
+                Size = UDim2.new(1, -40, 0, 24),
+                Position = UDim2.new(0, 8, 0, 20),
+                Text = (currentLang == "en" and "Details: " or "الشرح: ") .. desc,
+                TextColor3 = COLORS.Text,
+                TextSize = 10,
+                TextWrapped = true,
+                TextTruncate = Enum.TextTruncate.None,
+            })
+
+            label(row, {
+                Size = UDim2.new(1, -16, 0, 14),
+                Position = UDim2.new(0, 8, 1, -16),
+                Text = (currentLang == "en" and "Sender: " or "المرسل: ") .. sender,
+                TextColor3 = COLORS.Muted,
+                TextSize = 9,
+            })
+
+            delBtn.MouseButton1Click:Connect(function()
+                delBtn.Active = false
+                delBtn.Text = "..."
+                task.spawn(function()
+                    local dOk, dErr = ReportsDB.ResolveAndDelete(entry.key, item.fromUserId)
+                    if dOk then
+                        statusLbl.Text = currentLang == "en"
+                            and ("Report deleted and ID (" .. uidText .. ") queued for notification.")
+                            or ("تم حذف البلاغ وتسجيل ID (" .. uidText .. ") لإشعاره عند فتح السكربت.")
+                        statusLbl.TextColor3 = Color3.fromRGB(0, 255, 120)
+                        refreshOwnerInbox()
+                    else
+                        delBtn.Active = true
+                        delBtn.Text = "×"
+                        statusLbl.Text = (currentLang == "en" and "Delete failed: " or "فشل الحذف: ") .. tostring(dErr)
+                        statusLbl.TextColor3 = COLORS.Accent
+                    end
+                end)
+            end)
+        end
+    end)
+end
+
+sendBtn.MouseButton1Click:Connect(function()
+    choicesMenu.Visible = false
+    local chosenIssue = customTypingActive and issueWriteBox.Text or issueSelectBtn.Text
+
+    statusLbl.Text = currentLang == "en" and "Sending report..." or "جاري إرسال البلاغ..."
+    statusLbl.TextColor3 = COLORS.Gold
+    task.spawn(function()
+        local ok, res = ReportsDB.Send(chosenIssue, explainBox.Text, mapBox.Text)
+        if ok then
+            local msg = currentLang == "en" and "Your issue will be resolved soon" or "سيتم حل مشكلتك قريبآ"
+            statusLbl.Text = msg
+            statusLbl.TextColor3 = Color3.fromRGB(0, 255, 120)
+            notifyUser(HUB_NAME, msg, 5)
+            issueWriteBox.Text = ""
+            deactivateCustomIssueInput(true)
+            explainBox.Text = ""
+            mapBox.Text = ""
+            if isOwner and refreshOwnerInbox then
+                refreshOwnerInbox()
+            end
+        else
+            statusLbl.Text = (currentLang == "en" and "Send failed: " or "فشل الإرسال: ") .. tostring(res)
+            statusLbl.TextColor3 = COLORS.Accent
+        end
+    end)
+end)
+
+task.spawn(function()
+    task.wait(1.5)
+    if ReportsDB.CheckAndConsumeResolvedNotice() then
+        local resolvedMsg = currentLang == "en" and "Your issue has been resolved successfully" or "تم حل مشكلتك بنجاح"
+        notifyUser(HUB_NAME, resolvedMsg, 6)
+        statusLbl.Text = resolvedMsg
+        statusLbl.TextColor3 = Color3.fromRGB(0, 255, 120)
+    end
+end)
+
+local aboutCard = new("Frame", {
+    Size = UDim2.new(1, 0, 0, 138),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+}, Pages["من نحن / About Us"])
+round(aboutCard, 8)
+
+local aboutLogo = createLogo(aboutCard, 118, UDim.new(0, 6), 1.5)
+aboutLogo.Position = UDim2.new(0, 10, 0, 10)
+
+local aboutArLbl = label(aboutCard, {
+    Size = UDim2.new(1, -150, 0, 55),
+    Position = UDim2.new(0, 138, 0, 12),
+    Text = "نحن فريق مطورين سكربتات لمحرك دلتا اركسيوس و xeno باسم EGY TEAM\nصفحتنا في التيك توك: tiktok.com/@egy_team0",
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    TextWrapped = true,
+    TextYAlignment = Enum.TextYAlignment.Top,
+})
+
+local aboutEnLbl = label(aboutCard, {
+    Size = UDim2.new(1, -150, 0, 50),
+    Position = UDim2.new(0, 138, 0, 76),
+    Text = "We are a team of script developers for Delta, Arceus X, and Xeno executors named EGY TEAM.\nTikTok: tiktok.com/@egy_team0",
+    TextColor3 = COLORS.Muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextYAlignment = Enum.TextYAlignment.Top,
+})
+
+local Widget = new("Frame", {
+    Name = "MinWidget",
+    AnchorPoint = Vector2.new(0.5, 0),
+    Position = UDim2.new(0.5, 0, 0, 10),
+    Size = UDim2.new(0, 150, 0, 32),
+    BackgroundColor3 = COLORS.Window,
+    BorderSizePixel = 0,
+    Visible = false,
+    ZIndex = 100,
+}, ScreenGui)
+round(Widget, 16)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1.5 }, Widget)
+label(Widget, { Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(0, 10, 0, 0), Text = "👑", TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 101 })
+label(Widget, { Size = UDim2.new(1, -46, 1, 0), Position = UDim2.new(0, 38, 0, 0), Text = HUB_NAME, Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 101 })
+
+local function minimize()
+    Main.Visible = false
+    Widget.Visible = true
+end
+
+local function restore()
+    Widget.Visible = false
+    Main.Visible = true
+end
+
+local WidgetBtn = new("TextButton", {
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "",
+    BorderSizePixel = 0,
+    ZIndex = 102,
+}, Widget)
+WidgetBtn.MouseButton1Click:Connect(restore)
+
+MinBtn.MouseButton1Click:Connect(minimize)
+
+local Overlay = new("Frame", {
+    Size = UDim2.new(1, 0, 1, 0),
+    BackgroundColor3 = Color3.new(0, 0, 0),
+    BackgroundTransparency = 0.4,
+    BorderSizePixel = 0,
+    Active = true,
+    Visible = false,
+    ZIndex = 10,
+}, Main)
+round(Overlay, 10)
+
+local Modal = new("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.new(0.5, 0, 0.5, 0),
+    Size = UDim2.new(0, 260, 0, 118),
+    BackgroundColor3 = COLORS.Card,
+    BorderSizePixel = 0,
+    ZIndex = 11,
+}, Overlay)
+round(Modal, 8)
+new("UIStroke", { Color = COLORS.Gold, Thickness = 1.5 }, Modal)
+
+local modalTitleLbl = label(Modal, { Size = UDim2.new(1, -20, 0, 18), Position = UDim2.new(0, 10, 0, 10), Text = "Close Window", Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 12 })
+local modalDescLbl = label(Modal, {
+    Size = UDim2.new(1, -20, 0, 34),
+    Position = UDim2.new(0, 10, 0, 30),
+    Text = "Do you want to close this window? You will not be able to open it again.",
+    TextColor3 = COLORS.Muted,
+    TextSize = 10,
+    TextWrapped = true,
+    TextTruncate = Enum.TextTruncate.None,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    ZIndex = 12,
+})
+
+local CancelBtn = new("TextButton", {
+    Size = UDim2.new(0.5, -15, 0, 28),
+    Position = UDim2.new(0, 10, 1, -38),
+    BackgroundColor3 = COLORS.Window,
+    Text = "Cancel",
+    TextColor3 = COLORS.Text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    BorderSizePixel = 0,
+    ZIndex = 12,
+}, Modal)
+round(CancelBtn, 6)
+
+local ConfirmBtn = new("TextButton", {
+    Size = UDim2.new(0.5, -15, 0, 28),
+    Position = UDim2.new(0.5, 5, 1, -38),
+    BackgroundColor3 = COLORS.Accent,
+    Text = "Close Window",
+    TextColor3 = Color3.new(1, 1, 1),
+    Font = Enum.Font.GothamBold,
+    TextSize = 11,
+    BorderSizePixel = 0,
+    ZIndex = 12,
+}, Modal)
+round(ConfirmBtn, 6)
+
+applyLanguage = function(lang)
+    currentLang = (lang == "en") and "en" or "ar"
+    local isEn = (currentLang == "en")
+
+    EgFlagStroke.Color = isEn and COLORS.Muted or COLORS.Gold
+    UsFlagStroke.Color = isEn and COLORS.Gold or COLORS.Muted
+
+    execTitleLbl.Text = isEn and "EXECUTOR" or "المحرك"
+    linkTitleLbl.Text = isEn and "TIKTOK CHANNEL" or "قناة التيك توك"
+
+    issueWriteBox.PlaceholderText = isEn and "Write your issue here..." or "اكتب مشكلتك هنا..."
+    choice1Btn.Text = isEn and "1 Menu issue" or "1 مشكلة في القائمه"
+    choice2Btn.Text = isEn and "2 Feature issue" or "2 مشكلة في الميزه"
+    choice3Btn.Text = isEn and "3 Write your issue if not listed" or "3 اكتب مشكلتك اذا لم تكن موجوده في الخيارات"
+
+    typeLbl.Text = isEn and "Select type" or "اختار النوع"
+    mapLbl.Text = isEn and "Map name" or "اسم الماب"
+    explainLbl.Text = isEn and "Explain your issue" or "اشرح مشكلتك"
+    sendBtn.Text = isEn and "Send Report" or "إرسال البلاغ"
+
+    inboxTitleLbl.Text = isEn and "Incoming Reports" or "البلاغات الواردة"
+
+    aboutArLbl.Text = isEn
+        and "We are a team of script developers for Delta, Arceus X, and Xeno executors named EGY TEAM.\nTikTok: tiktok.com/@egy_team0"
+        or "نحن فريق مطورين سكربتات لمحرك دلتا اركسيوس و xeno باسم EGY TEAM\nصفحتنا في التيك توك: tiktok.com/@egy_team0"
+    aboutEnLbl.Text = isEn
+        and "EGY Hub - Script development & community hub."
+        or "We are a team of script developers for Delta, Arceus X, and Xeno executors named EGY TEAM.\nTikTok: tiktok.com/@egy_team0"
+
+    modalTitleLbl.Text = isEn and "Close Window" or "إغلاق النافذة"
+    modalDescLbl.Text = isEn
+        and "Do you want to close this window? You will not be able to open it again."
+        or "هل تريد إغلاق هذه النافذة؟ لن تتمكن من فتحها مرة أخرى."
+    CancelBtn.Text = isEn and "Cancel" or "إلغاء"
+    ConfirmBtn.Text = isEn and "Close Window" or "إغلاق النافذة"
+end
+
+EgFlagBtn.MouseButton1Click:Connect(function()
+    applyLanguage("ar")
+end)
+
+UsFlagBtn.MouseButton1Click:Connect(function()
+    applyLanguage("en")
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    Overlay.Visible = true
+end)
+
+CancelBtn.MouseButton1Click:Connect(function()
+    Overlay.Visible = false
+end)
+
+ConfirmBtn.MouseButton1Click:Connect(function()
+    closeHubWithAnimation()
+end)
+
+applyLanguage("ar")
+selectTab("Home")
